@@ -13,8 +13,10 @@ function nextJoint(path, s0, p) {
   const v = pointAt(path, s0);
   const chord = (s) => Math.hypot(pointAt(path, s).x - v.x, pointAt(path, s).y - v.y) - p;
   let lo = s0 + p, hi = s0 + p;
-  // ponytail: not monotone if the curve doubles back inside one pitch, which
-  // needs a wheel far smaller than a link. Real parts never get there.
+  // ponytail: not monotone if the curve doubles back inside one pitch, which the
+  // tread does on the smallest wheels. The joint then jumps, and so does the gap;
+  // solveClosure throws those jumps out. Letting the pins leave the curve (§5)
+  // would find a chain for the few layouts that are left without one.
   for (let i = 0; i < 24 && chord(hi) < 0; i++) hi += p * 0.25;
   for (let i = 0; i < 50; i++) {
     const m = (lo + hi) / 2;
@@ -48,9 +50,17 @@ function bisect(f, a, b, iters = 60) {
 // the two ends of a widening interval, as this used to, went blind the moment
 // either end landed on one of those, and there could be a perfectly good answer
 // sitting between them.
+//
+// A change of sign can also be a jump straight over zero, so an answer only
+// counts if the chain really closes there.
 function solveClosure(gapAt, limit) {
+  const closeIn = (a, b) => {
+    const x = bisect(gapAt, a, b);
+    return x !== null && Math.abs(gapAt(x)) < 1e-6 ? x : null;
+  };
   const near = limit / 4;                        // where the answer nearly always is
-  if ((gapAt(-near) < 0) !== (gapAt(near) < 0)) return bisect(gapAt, -near, near);
+  const quick = closeIn(-near, near);
+  if (quick !== null) return quick;
 
   const steps = 60, at = [];
   for (let i = 0; i <= steps; i++) {
@@ -63,7 +73,11 @@ function solveClosure(gapAt, limit) {
     .filter(([a, b]) => isFinite(a.gap) && isFinite(b.gap) && (a.gap < 0) !== (b.gap < 0))
     .sort((p, q) => Math.min(Math.abs(p[0].t), Math.abs(p[1].t))
                   - Math.min(Math.abs(q[0].t), Math.abs(q[1].t)));
-  return brackets.length ? bisect(gapAt, brackets[0][0].t, brackets[0][1].t) : null;
+  for (const [a, b] of brackets) {
+    const x = closeIn(a.t, b.t);
+    if (x !== null) return x;
+  }
+  return null;
 }
 
 // The chain has one free quantity: how far off the pitch circle the pin line

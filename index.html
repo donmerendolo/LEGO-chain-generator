@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LEGO chain generator</title>
+<meta name="description" content="Draw a loop around some LEGO gears and get the chain that fits, as an .ldr file.">
 <style>
   :root { --line:#cbd6e2; --ink:#1e2c3a; --sky:#2e7de9; }
   * { box-sizing: border-box; }
@@ -25,6 +26,8 @@
   .scroll { flex:1; min-height:0; overflow:auto; padding:12px; }
   .foot { flex:none; padding:12px; border-top:1px solid var(--line); }
 
+  /* There for screen readers only. */
+  h1 { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); }
   h2 { font-size:15px; margin:18px 0 8px; }
   h2:first-of-type { margin-top:0; }
   .hint { font-size:12px; color:#6d7d8f; margin:6px 0; }
@@ -88,6 +91,7 @@
 
 <aside>
   <div class="scroll">
+  <h1>LEGO chain generator</h1>
   <div id="flags">
     <button data-lang="en" title="English"><svg width="26" height="13" viewBox="0 0 60 30">
       <rect width="60" height="30" fill="#012169"/>
@@ -124,22 +128,22 @@
   <div class="scroll">
   <h2 data-i18n="chainType"></h2>
   <p class="hint" data-i18n="drawHint"></p>
-  <div class="row"><span data-i18n="links"></span><input id="c-links" type="number" min="3" step="1"></div>
+  <div class="row"><label for="c-links" data-i18n="links"></label><input id="c-links" type="number" min="3" max="1000" step="1"></div>
   <div class="row"><label><input type="checkbox" id="l-rev"> <span data-i18n="flip"></span></label></div>
   <div class="row"><label><input type="checkbox" id="l-flip"> <span data-i18n="face"></span></label></div>
 
   <fieldset id="insp" disabled>
     <h2 data-i18n="wheel"></h2>
-    <div class="row"><span>X</span><input id="i-x" type="number" step="0.5"></div>
-    <div class="row"><span>Y</span><input id="i-y" type="number" step="0.5"></div>
-    <div class="row"><span data-i18n="relTo"></span><select id="i-ref"></select></div>
-    <div class="row"><span>ΔX</span><input id="i-dx" type="number" step="0.5"></div>
-    <div class="row"><span>ΔY</span><input id="i-dy" type="number" step="0.5"></div>
+    <div class="row"><label for="i-x">X</label><input id="i-x" type="number" step="0.5"></div>
+    <div class="row"><label for="i-y">Y</label><input id="i-y" type="number" step="0.5"></div>
+    <div class="row"><label for="i-ref" data-i18n="relTo"></label><select id="i-ref"></select></div>
+    <div class="row"><label for="i-dx">ΔX</label><input id="i-dx" type="number" step="0.5"></div>
+    <div class="row"><label for="i-dy">ΔY</label><input id="i-dy" type="number" step="0.5"></div>
     <button class="big" id="i-del" data-i18n="remove"></button>
   </fieldset>
 
   <h2 data-i18n="board"></h2>
-  <div class="row"><span data-i18n="grid"></span>
+  <div class="row"><label for="grid" data-i18n="grid"></label>
     <select id="grid">
       <option value="stud" data-i18n="gridStud"></option>
       <option value="brick" data-i18n="gridBrick"></option>
@@ -151,7 +155,7 @@
   </div>
 
   <h2 data-i18n="result"></h2>
-  <div id="stats"></div>
+  <div id="stats" role="status"></div>
   </div>
 
   <div class="foot">

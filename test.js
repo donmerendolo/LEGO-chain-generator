@@ -1,9 +1,9 @@
 // deno run --allow-read test.js  — reference case from spec §9, in studs (1 stud = 8 mm).
 // The browser files are plain scripts sharing one scope, no imports and no build
 // step. Run them as one and hand back the few names the test needs.
-(0, eval)(['i18n.js', 'geometry.js', 'routing.js', 'solver.js']
+(0, eval)(['i18n.js', 'parts.js', 'geometry.js', 'routing.js', 'solver.js']
   .map((f) => Deno.readTextFileSync(new URL(f, import.meta.url))).join('\n')
-  + '\nObject.assign(globalThis, { TAU, tangent, buildPath, routeFromStroke, solveChain, pathOf });');
+  + '\nObject.assign(globalThis, { TAU, tangent, buildPath, routeFromStroke, solveChain, pathOf, linkMirrored });');
 
 const ok = (name, got, want, tol) => {
   if (!(Math.abs(got - want) <= tol)) throw new Error(`${name}: ${got} != ${want}`);
@@ -183,6 +183,27 @@ const round4 = solveChain((t) => buildPath(nodes3(t)),
   Math.round(buildPath(nodes3(0)).total / 0.8), 0.8);
 same('closes with wheels one stud apart', round4.error ?? 'closed', 'closed');
 ok('their offset', round4.offset, 0, 0.2);
+
+// One end of the quick look has no path and the other is far off: that is not a
+// change of sign, and taking it for one turned down a chain that closes.
+const solveWheels = (wheels, route, links, pitch) => solveChain((t) => buildPath(
+  route.map(([k, s]) => ({ c: { x: wheels[k][0], y: wheels[k][1] }, R: wheels[k][2] + t, s }))), links, pitch);
+const nearly = solveWheels([[-2, -3, 3.5], [2, 4, 2.5], [5, 1, 1.5]], [[2, 1], [1, -1], [0, 1]], 40, 0.8);
+same('closes next to a gap in the search', nearly.error ?? 'closed', 'closed');
+ok('that offset', nearly.offset, -0.0426, 1e-3);
+
+// Treads on wheels smaller than a link make the gap jump over zero. That is not
+// a closed chain and must not be handed over as one.
+const jumpy = solveWheels([[-8, 4, 0.5], [0, -1, 0.5], [3, -4, 0.5]], [[0, 1], [2, 1], [1, 1]], 20, 1.5);
+if (!jumpy.error && Math.abs(jumpy.gap) > 1e-6) throw new Error('open chain passed as closed: ' + jumpy.gap);
+console.log(`ok  never an open chain (${jumpy.error ?? 'closed'})`);
+
+// The outside of a link stays outside whichever way it points or you drew.
+for (const linkReverse of [false, true]) for (const turn of [TAU, -TAU]) {
+  const mirrored = linkMirrored({ linkFlip: false, linkReverse }, { turn });
+  same(`faces out (reverse=${linkReverse}, turn=${Math.sign(turn)})`,
+    (mirrored ? -1 : 1) * (linkReverse ? -1 : 1) * Math.sign(turn), 1);
+}
 
 // A tail of the stroke that reaches up past a wheel and comes back: the string
 // catches on that wheel near the end of a lap and only lets go early in the

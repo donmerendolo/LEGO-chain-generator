@@ -1,4 +1,4 @@
-// UI strings. English is the default. To add a language, copy the `en` block,
+// UI strings. The browser's language if it is here, English if not. To add a language, copy the `en` block,
 // translate the values, and add a flag button in index.html.
 
 const STRINGS = {
@@ -16,8 +16,6 @@ const STRINGS = {
     source: 'Source', diagonal: 'Diagonal generator',
 
     idealLinks: 'Links needed: {n}',
-    notClosed: "Doesn't close: {n} studs of chain {sign}.",
-    tooMany: 'too many', tooFew: 'missing',
     tooLoose: 'Loose',
     tooTight: 'Tight',
     hits: 'The chain runs into the {n}-tooth wheel.',
@@ -45,8 +43,6 @@ const STRINGS = {
     source: 'Código', diagonal: 'Generador de diagonales',
 
     idealLinks: 'Eslabones necesarios: {n}',
-    notClosed: 'No cierra: {sign} {n} studs de cadena.',
-    tooMany: 'sobran', tooFew: 'faltan',
     tooLoose: 'Floja',
     tooTight: 'Tirante',
     hits: 'La cadena choca con la rueda de {n} dientes.',
@@ -61,7 +57,9 @@ const STRINGS = {
   },
 };
 
-let lang = (typeof localStorage !== 'undefined' && localStorage.getItem('lang')) || 'en';
+let lang = (typeof localStorage !== 'undefined' && localStorage.getItem('lang'))
+  || navigator.language?.slice(0, 2);
+if (!Object.hasOwn(STRINGS, lang)) lang = 'en';
 
 function t(key, vars) {
   const s = STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key;

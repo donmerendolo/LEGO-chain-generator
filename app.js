@@ -63,6 +63,12 @@ function clearances(joints) {
 // ---------- drawing ----------
 
 function render() {
+  renderBoard();
+  renderPanels();
+}
+
+// Split from the panels because drawing and moving about touch only this.
+function renderBoard() {
   const res = state.res;
   const chain = CHAINS[state.chain];
   let svg = '';
@@ -96,7 +102,7 @@ function render() {
   const placed = res?.joints
     ? linkPlacements(res.joints, chain.pitch, linkRunsBack(chain), state.linkReverse) : [];
   if (state.linkReverse) placed.reverse();
-  const facing = state.linkFlip !== linkFacesIn(chain, res?.path);
+  const facing = linkMirrored(state, res?.path);
   const link = (p, clip) => {
     const deg = Math.atan2(p.uy, p.ux) * 180 / Math.PI;
     return `<g transform="translate(${p.x},${p.y}) rotate(${deg.toFixed(2)})
@@ -112,8 +118,9 @@ function render() {
 
   state.route.forEach((r, k) => {
     const w = state.wheels[r.wheel];
-    // Outlined, or it vanishes into the drawing.
-    svg += `<text x="${w.x}" y="${-w.y}" transform="scale(1,-1)" text-anchor="middle" dy="0.3"
+    // Outlined, or it vanishes into the drawing. The pointer goes through it, or
+    // the wheel could not be picked up by its middle.
+    svg += `<text pointer-events="none" x="${w.x}" y="${-w.y}" transform="scale(1,-1)" text-anchor="middle" dy="0.3"
               font-size="0.85" font-weight="bold" fill="#2e7de9" stroke="#0a1a2b"
               stroke-width="0.16" paint-order="stroke">${k + 1}</text>`;
   });
@@ -135,19 +142,51 @@ function render() {
          width="${to - from}" height="${box[3] - box[1] + 2}"/></clipPath>`;
   flip.innerHTML = svg;
 
-  board.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+  renderView();
   const step = gridStep() ?? { x: 1, y: 1 };
   $('holes').setAttribute('height', step.y);
   $('holes').setAttribute('y', step.y / 2);
   $('hole').setAttribute('cy', step.y / 2);
-  renderPanels();
 }
 
-function renderPanels() {
-  $('chainPick').innerHTML = Object.entries(CHAINS).map(([key, c]) =>
-    `<button data-chain="${key}" class="${key === state.chain ? 'on' : ''}">
-       ${icon(c.part)}</button>`).join('');
+const renderView = () =>
+  board.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
 
+// The wheel the selected one is measured from: the one picked, or failing that
+// the first other one there is. -1 if it is alone.
+const refIndex = () =>
+  (state.refWheel !== state.selected && state.wheels[state.refWheel] ? state.refWheel
+    : state.wheels.findIndex((_, i) => i !== state.selected));
+
+// The field being typed in is left alone: rewriting it on every keystroke eats
+// the "-" of "-5" and the "1" of "15".
+let typing = null;
+function writeFields() {
+  const put = (id, v) => { if (id !== typing) $(id).value = v; };
+  put('c-links', state.links);
+  const w = state.wheels[state.selected], ref = state.wheels[refIndex()];
+  if (!w) return;
+  put('i-x', +w.x.toFixed(3)); put('i-y', +w.y.toFixed(3));
+  put('i-dx', ref ? +(w.x - ref.x).toFixed(3) : '');
+  put('i-dy', ref ? +(w.y - ref.y).toFixed(3) : '');
+}
+
+$('chainPick').innerHTML = Object.entries(CHAINS).map(([key, c]) =>
+  `<button data-chain="${key}" aria-label="${key}">${icon(c.part)}</button>`).join('');
+
+const markPicked = (buttons, isOn) => {
+  for (const b of buttons) {
+    b.classList.toggle('on', isOn(b));
+    b.setAttribute('aria-pressed', isOn(b));
+  }
+};
+
+// Only the chain and the language change what is on offer.
+let paletteShown = '';
+function renderPalette() {
+  const wanted = state.chain + lang;
+  if (paletteShown === wanted) return;
+  paletteShown = wanted;
   const meshed = CHAINS[state.chain].wheels;
   const button = (w, i) => `<button data-wheel="${i}">${icon(w.part)}` +
     `${w.teeth ? w.teeth + 't' : 'Ø' + (2 * drawnRadius(w)).toFixed(1)}</button>`;
@@ -156,11 +195,15 @@ function renderPanels() {
      <div class="pick">${meshed.map(button).join('')}</div>
      <h2>${t('wheels')}</h2>
      <div class="pick">${PLAIN_WHEELS.map((w, i) => button(w, meshed.length + i)).join('')}</div>`;
-  for (const b of $('flags').children) b.classList.toggle('on', b.dataset.lang === lang);
+}
+
+function renderPanels() {
+  renderPalette();
+  markPicked($('chainPick').children, (b) => b.dataset.chain === state.chain);
+  markPicked($('flags').children, (b) => b.dataset.lang === lang);
 
   $('undo').disabled = !past.length;
   $('redo').disabled = !future.length;
-  $('c-links').value = state.links;
   $('grid').value = state.grid;
   $('l-rev').checked = state.linkReverse;
   $('l-flip').checked = state.linkFlip;
@@ -168,17 +211,16 @@ function renderPanels() {
   const w = state.wheels[state.selected];
   $('insp').disabled = !w;
   if (w) {
-    if (state.refWheel === null || state.refWheel === state.selected || !state.wheels[state.refWheel])
-      state.refWheel = state.wheels.findIndex((_, i) => i !== state.selected);
-    $('i-x').value = +w.x.toFixed(3); $('i-y').value = +w.y.toFixed(3);
+    const ref = refIndex();
     $('i-ref').innerHTML = state.wheels.map((o, i) => i === state.selected ? ''
-      : `<option value="${i}" ${i === state.refWheel ? 'selected' : ''}>#${i + 1} ${o.teeth || '○'}</option>`).join('');
-    const ref = state.wheels[state.refWheel];
-    $('i-dx').value = ref ? +(w.x - ref.x).toFixed(3) : '';
-    $('i-dy').value = ref ? +(w.y - ref.y).toFixed(3) : '';
-    $('i-dx').disabled = $('i-dy').disabled = !ref;
+      : `<option value="${i}" ${i === ref ? 'selected' : ''}>#${i + 1} ${o.teeth || '○'}</option>`).join('');
+    $('i-dx').disabled = $('i-dy').disabled = ref < 0;
   }
+  writeFields();
   $('stats').innerHTML = statsHTML();
+  const ready = !!state.res && !state.res.error;
+  $('save').disabled = !ready;
+  $('save').title = ready ? '' : t('saveFirst');
 }
 
 function statsHTML() {
@@ -193,9 +235,6 @@ function statsHTML() {
   const turns = res.path.turn / TAU;
   if (Math.abs(turns - Math.round(turns)) > 0.01)
     lines.push(`<b class="warn">${t('notOneTurn', { n: turns.toFixed(2) })}</b>`);
-  if (Math.abs(res.gap) > 1e-6)
-    lines.push(`<b class="warn">${t('notClosed',
-      { n: Math.abs(res.gap).toFixed(3), sign: t(res.gap > 0 ? 'tooMany' : 'tooFew') })}</b>`);
   lines.push(t('idealLinks', { n: res.ideal.toFixed(2) }));
   // Tightness in links, which is the unit anyone can act on. The thickness the
   // solver works in is a real number but it means nothing to a builder.
@@ -219,6 +258,7 @@ function statsHTML() {
 // not a change to the model and having undo scroll the screen about is maddening.
 const HISTORY = 1000;
 let past = [], future = [];
+let edited = false;      // whether the field being typed in has its step already
 
 const snapshot = () => JSON.stringify({
   chain: state.chain, wheels: state.wheels, route: state.route, links: state.links,
@@ -233,18 +273,20 @@ function restore(shot) {
 }
 
 // Called before a change, never after. A step that would repeat the one before it
-// is dropped, which is what stops a click into a number field that changes
-// nothing from costing a press of undo.
+// is dropped.
 function remember() {
   const now = snapshot();
+  state.message = '';                    // it was about the board as it was
+  edited = false;
+  future = [];
   if (past[past.length - 1] === now) return;
   past.push(now);
   if (past.length > HISTORY) past.shift();
-  future = [];
 }
 
 function step(from, to) {
   if (!from.length) return;
+  edited = false;
   to.push(snapshot());
   restore(from.pop());
   recompute();
@@ -299,11 +341,14 @@ $('wheelPick').addEventListener('pointerdown', (ev) => {
   const ghost = $('ghost');
   ghost.src = `img/${spec.part.replace('.dat', '.png')}`;
   ghost.style.display = 'block';
-  const move = (e) => { ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px'; };
+  const move = (e) => { if (e.pointerId !== ev.pointerId) return; ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px'; };
   const drop = (e) => {
+    if (e.pointerId !== ev.pointerId) return;    // some other finger
     globalThis.removeEventListener('pointermove', move);
     globalThis.removeEventListener('pointerup', drop);
+    globalThis.removeEventListener('pointercancel', drop);
     ghost.style.display = 'none';
+    if (e.type === 'pointercancel') return;      // it was a scroll, not a drag
     const dragged = Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) > 6;
     if (dragged && !overBoard(e)) return;        // carried off somewhere else: dropped
     remember();
@@ -313,6 +358,16 @@ $('wheelPick').addEventListener('pointerdown', (ev) => {
   move(ev);
   globalThis.addEventListener('pointermove', move);
   globalThis.addEventListener('pointerup', drop);
+  globalThis.addEventListener('pointercancel', drop);
+});
+
+// Enter or space on one: a click no pointer was behind.
+$('wheelPick').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-wheel]');
+  if (!btn || ev.detail) return;
+  remember();
+  addAtMiddle(palette()[+btn.dataset.wheel]);
+  boardChanged();
 });
 
 // The right button shifts the board about, like sliding a sheet of paper.
@@ -347,7 +402,7 @@ function pinchMove() {
   view.x -= (now.mid.x - pinch.mid.x) * per;
   view.y -= (now.mid.y - pinch.mid.y) * per;
   pinch = now;
-  render();
+  renderView();
 }
 
 // Press on a wheel to move it; press anywhere else and you are drawing a chain.
@@ -374,8 +429,12 @@ board.addEventListener('pointerdown', (ev) => {
   const el = ev.target.closest('[data-wi]');
   // Taking hold of a wheel is only a change once it has gone somewhere, so the
   // step to undo waits for the first move — a click that only selects costs none.
-  if (el) { dragging = { i: state.selected = +el.dataset.wi, moved: false }; render(); }
-  else { dragging = null; state.stroke = [atPointer(ev)]; }
+  // It is held where it was picked up, so it does not jump to centre itself.
+  if (el) {
+    const i = state.selected = +el.dataset.wi, w = state.wheels[i], p = atPointer(ev);
+    dragging = { i, moved: false, x: ev.clientX, y: ev.clientY, dx: w.x - p.x, dy: w.y - p.y };
+    render();
+  } else { dragging = null; state.stroke = [atPointer(ev)]; }
 });
 board.addEventListener('pointermove', (ev) => {
   if (fingers.has(ev.pointerId)) fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -385,11 +444,16 @@ board.addEventListener('pointermove', (ev) => {
     view.x -= (ev.clientX - panning.x) * per;
     view.y -= (ev.clientY - panning.y) * per;
     panning = { x: ev.clientX, y: ev.clientY };
-    render();
-  } else if (state.stroke) { state.stroke.push(atPointer(ev)); render(); }     // never snapped
+    renderView();
+  } else if (state.stroke) { state.stroke.push(atPointer(ev)); renderBoard(); }     // never snapped
   else if (dragging) {
+    // A hand is never quite still: a few pixels are a click, not a move.
+    if (!dragging.moved && Math.hypot(ev.clientX - dragging.x, ev.clientY - dragging.y) <= 6) return;
+    const w = state.wheels[dragging.i], p = atPointer(ev);
+    const to = snapPoint({ x: p.x + dragging.dx, y: p.y + dragging.dy });
+    if (!w || (to.x === w.x && to.y === w.y)) return;
     if (!dragging.moved) { dragging.moved = true; remember(); }
-    Object.assign(state.wheels[dragging.i], snapped(ev));
+    Object.assign(w, to);
     boardChanged();
   }
 });
@@ -447,10 +511,11 @@ board.addEventListener('wheel', (ev) => {
   ev.preventDefault();
   zoomAbout(atViewBox(ev.clientX, ev.clientY),
             Math.min(4, Math.max(0.25, Math.exp(ev.deltaY * 0.0015))));
-  render();
+  renderView();
 }, { passive: false });
 
 globalThis.addEventListener('keydown', (ev) => {
+  if (dragging) return;                  // not while a wheel is in the hand
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') {
     ev.preventDefault();
     return ev.shiftKey ? step(future, past) : step(past, future);
@@ -490,16 +555,30 @@ function removeWheel() {
   boardChanged();
 }
 
-const onInput = (id, fn, after = recompute) =>
-  $(id).addEventListener('input', () => { fn(+$(id).value); after(); });
-onInput('c-links', (v) => { if (v >= 3) state.links = v; });
-onInput('i-x', (v) => { state.wheels[state.selected].x = v; }, boardChanged);
-onInput('i-y', (v) => { state.wheels[state.selected].y = v; }, boardChanged);
-onInput('i-dx', (v) => { state.wheels[state.selected].x = state.wheels[state.refWheel].x + v; }, boardChanged);
-onInput('i-dy', (v) => { state.wheels[state.selected].y = state.wheels[state.refWheel].y + v; }, boardChanged);
-// Remembered when the field is entered rather than on every keystroke, so typing
-// "27" is one step back and not two.
-for (const id of ['c-links', 'i-x', 'i-y', 'i-dx', 'i-dy']) $(id).addEventListener('focus', remember);
+// Half-typed values ("", "-", a lone "1" on the way to "15") are not acted on, and
+// leaving the field puts back whatever is really set. The step to undo is taken
+// at the first real change, so typing "27" is one step back and not two, and just
+// clicking into a field is none.
+const onInput = (id, fn, after = boardChanged, valid = () => true) => {
+  $(id).addEventListener('focus', () => { edited = false; });
+  $(id).addEventListener('blur', writeFields);
+  $(id).addEventListener('input', () => {
+    const v = $(id).valueAsNumber;
+    if (!isFinite(v) || !valid(v)) return;
+    if (!edited) { remember(); edited = true; }
+    fn(v);
+    typing = id;
+    after();
+    typing = null;
+  });
+};
+// Capped because every link is walked some sixty times over to close the chain.
+onInput('c-links', (v) => { state.links = v; }, recompute,
+  (v) => Number.isInteger(v) && v >= 3 && v <= 1000);
+onInput('i-x', (v) => { state.wheels[state.selected].x = v; });
+onInput('i-y', (v) => { state.wheels[state.selected].y = v; });
+onInput('i-dx', (v) => { state.wheels[state.selected].x = state.wheels[refIndex()].x + v; });
+onInput('i-dy', (v) => { state.wheels[state.selected].y = state.wheels[refIndex()].y + v; });
 $('i-ref').onchange = () => { state.refWheel = +$('i-ref').value; render(); };
 $('i-del').onclick = removeWheel;
 $('grid').onchange = () => { state.grid = $('grid').value; render(); };
@@ -514,12 +593,25 @@ $('reset').onclick = () => {
 };
 
 $('save').onclick = () => {
-  if (!state.res || state.res.error) return alert(t('saveFirst'));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([toLDR(state, state.res)], { type: 'text/plain' }));
   a.download = 'chain.ldr';
   a.click();
 };
 
+// The board is still there after a reload. Written when the page goes out of sight,
+// which is the last thing a phone is sure to tell us.
+const SAVED = 'chain-board';
+const keepBoard = () => localStorage.setItem(SAVED, snapshot());
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepBoard(); });
+globalThis.addEventListener('pagehide', keepBoard);
+
 applyLanguage();
-recompute();
+const blank = snapshot();
+try {
+  restore(localStorage.getItem(SAVED) ?? blank);
+  recompute();
+} catch {                                // saved by some other version, or not readable
+  restore(blank);
+  recompute();
+}

@@ -69,8 +69,10 @@ const linkRunsBack = (chain) => {
 // A tread plate hangs to one side of its pins and that side has to be the
 // outside of the loop, or the plates pile into each other on every bend. Which
 // side is out depends on which way round you drew, so the default follows the
-// chain rather than the piece; the checkbox is left as an override.
-const linkFacesIn = (chain, path) => !!path && path.turn < 0;
+// chain rather than the piece; the checkbox is left as an override. Pointing the
+// links the other way swings them to the other side too, so that is undone here.
+const linkMirrored = (state, path) =>
+  state.linkFlip !== ((!!path && path.turn < 0) !== state.linkReverse);
 
 // How big the piece is drawn, straight from its outline.
 const drawnRadius = (wheel) => Math.max(...OUTLINES[wheel.part].box.map(Math.abs)) / LDU;
